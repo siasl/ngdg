@@ -117,14 +117,14 @@ export declare class DildoGeometry extends Gmetry {
      * @param {number|undefined} arcRadius
      * @returns THREE.Vector
      */
-    _getTopVertex(outlineBounds: Bounds, isBending: boolean, bendAngle: number, arcRadius: number): THREE.Vector3;
+    _getTopVertex(outlineBounds: Bounds, isBending: boolean, bendAngle: number, arcRadius: number): any;
     /**
      * Construct the bottom vertex that's used to closed the cylinder geometry at the bottom.
      *
      * @param {plotboilerplate.Bounds} outlineBounds
      * @returns THREE.Vector
      */
-    _getBottomVertex(outlineBounds: Bounds): THREE.Vector3;
+    _getBottomVertex(outlineBounds: Bounds): any;
     /**
      * A helper function to 'bend' a vertex position around the desired bend axis (angle + radius).
      * @private

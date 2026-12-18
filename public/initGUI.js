@@ -32,6 +32,8 @@ function initGUI(pb, config, GUP, rebuildCallback, updateModifiersCallback) {
   // prettier-ignore
   fold0.add( config, "acquireOptimalPathView" );
   // prettier-ignore
+  fold0.add(config, "measurementUnit", ["mm","in"]).onChange( function() { config.onMeasurementUnitChange(); } ).name('measurementUnit').title('Display rulers and stats in millimeters or inches.');
+  // prettier-ignore
   fold0.add(config, "showDiscreteOutlinePoints").onChange( function() { pb.redraw(); } ).name('showDiscreteOutlinePoints').title('Show the outline points used to calculate the area?');
 
   var fold1 = gui.addFolder("Mesh");

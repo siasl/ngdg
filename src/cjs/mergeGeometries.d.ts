@@ -9,7 +9,6 @@
  * @modified 2022-02-22 Replaced THREE.Geometry by ThreeGeometryHellfix.Gmetry (and so Face3).
  * @version  1.0.1
  */
-import { Gmetry } from "three-geometry-hellfix";
 /**
  * This function tries to merge the 'mergeGeometry' into the 'baseGeometry'.
  * It assumes that both geometries are somehow connected, so it will try to

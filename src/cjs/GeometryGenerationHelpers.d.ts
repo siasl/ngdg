@@ -10,11 +10,11 @@
  * @version  1.0.1
  */
 import * as THREE from "three";
-import { Polygon, XYCoords } from "plotboilerplate";
+import { XYCoords } from "plotboilerplate";
 import { Gmetry } from "three-geometry-hellfix";
 import { DildoOptions, IDildoGeneration } from "./interfaces";
 import { DildoGeometry } from "./DildoGeometry";
-import { BufferGeometry, Vector3 } from "three";
+import { Vector3 } from "three";
 export declare const GeometryGenerationHelpers: {
     /**
      * Create a (right-turning) triangle of the three vertices at index A, B and C.
@@ -183,7 +183,7 @@ export declare const GeometryGenerationHelpers: {
      * @param {number} yCenter - The y component of the z axis to rotate around.
      * @returns {THREE.Vector3} The vertex itself (for chaining).
      */
-    rotateVert: (vert: Vector3, angle: number, xCenter: number, yCenter: number) => THREE.Vector3;
+    rotateVert: (vert: Vector3, angle: number, xCenter: number, yCenter: number) => Vector3;
     /**
      * Rotate a 3d vector around the y axis (up-down-axis).
      *
@@ -193,5 +193,5 @@ export declare const GeometryGenerationHelpers: {
      * @param {number} zCenter
      * @returns
      */
-    rotateVertY: (vert: Vector3, angle: number, xCenter: number, zCenter: number) => THREE.Vector3;
+    rotateVertY: (vert: Vector3, angle: number, xCenter: number, zCenter: number) => Vector3;
 };

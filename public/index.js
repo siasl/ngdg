@@ -63,6 +63,11 @@
 
     var bezierDistanceT = 0;
     var bezierDistanceLine = null;
+    var historyLimit = 100;
+    var undoHistory = [];
+    var redoHistory = [];
+    var historyState = null;
+    var isApplyingHistory = false;
 
     // Note: bumpmapping is not yet finished.
     var bumpmapPath = "./assets/img/bumpmap-blurred-2.png";
@@ -117,6 +122,7 @@
         pathBoundsColor: isDarkmode ? "rgba(64,64,64,.5)" : "rgba(0,0,0,0.5)",
         resizeHandleLineColor: isDarkmode ? "rgba(192,192,192,0.5)" : "rgba(128,128,128,0.5)",
         rulerColor: isDarkmode ? "rgba(0,128,192,1.0)" : "rgba(0,128,192,0.5)",
+        measurementUnit: "mm",
         showDiscreteOutlinePoints: false,
         // Modifiers
         leftSplitMeshRotationX: 180.0, // align properly according to split algorithm
@@ -173,6 +179,12 @@
         },
         acquireOptimalPathView: function () {
           acquireOptimalPathView(pb, outline);
+        },
+        onMeasurementUnitChange: function () {
+          Rulers.units = config.measurementUnit;
+          rebuildStatsUI();
+          updateDisplayedStats();
+          pb.redraw();
         },
         setDefaultPathJSON: function () {
           setDefaultPathInstance(true);
@@ -262,6 +274,7 @@
 
     var loadPathJSON = function (jsonData) {
       var newOutline = null;
+      var previousState = historyState;
       try {
         newOutline = BezierPath.fromJSON(jsonData);
       } catch (e) {
@@ -269,10 +282,93 @@
       } finally {
         if (newOutline) {
           setPathInstance(newOutline);
+          commitHistorySnapshot(previousState);
           acquireOptimalPathView(pb, outline);
           rebuild();
         }
       }
+    };
+
+    var serializeOutline = function (path) {
+      return path ? path.toJSON() : null;
+    };
+
+    var commitHistorySnapshot = function (previousState) {
+      if (isApplyingHistory) {
+        return;
+      }
+      var nextState = serializeOutline(outline);
+      if (!previousState || !nextState || previousState === nextState) {
+        historyState = nextState;
+        return;
+      }
+      undoHistory.push(previousState);
+      if (undoHistory.length > historyLimit) {
+        undoHistory.shift();
+      }
+      redoHistory = [];
+      historyState = nextState;
+    };
+
+    var resetHistory = function () {
+      undoHistory = [];
+      redoHistory = [];
+      historyState = serializeOutline(outline);
+    };
+
+    var restoreHistoryState = function (serializedPath) {
+      var restoredOutline = BezierPath.fromJSON(serializedPath);
+      isApplyingHistory = true;
+      setPathInstance(restoredOutline);
+      historyState = serializedPath;
+      isApplyingHistory = false;
+      rebuild();
+    };
+
+    var undoPathChange = function () {
+      if (undoHistory.length === 0 || !historyState) {
+        return;
+      }
+      redoHistory.push(historyState);
+      restoreHistoryState(undoHistory.pop());
+    };
+
+    var redoPathChange = function () {
+      if (redoHistory.length === 0 || !historyState) {
+        return;
+      }
+      undoHistory.push(historyState);
+      restoreHistoryState(redoHistory.pop());
+    };
+
+    var shouldIgnoreShortcutTarget = function (target) {
+      if (!target) {
+        return false;
+      }
+      var tagName = target.tagName ? target.tagName.toLowerCase() : "";
+      return target.isContentEditable || tagName === "input" || tagName === "textarea" || tagName === "select";
+    };
+
+    var installHistoryShortcuts = function () {
+      window.addEventListener("keydown", function (event) {
+        if (shouldIgnoreShortcutTarget(event.target)) {
+          return;
+        }
+        if (!(event.metaKey || event.ctrlKey)) {
+          return;
+        }
+        var key = (event.key || "").toLowerCase();
+        if (key === "z" && event.shiftKey) {
+          event.preventDefault();
+          redoPathChange();
+        } else if (key === "z") {
+          event.preventDefault();
+          undoPathChange();
+        } else if (key === "y") {
+          event.preventDefault();
+          redoPathChange();
+        }
+      });
     };
 
     // +---------------------------------------------------------------------------------
@@ -365,6 +461,7 @@
       // Uhm, well, some curve point moved.
       updatePathResizer();
       updateOutlineStats();
+      commitHistorySnapshot(historyState);
       rebuild();
     };
     var addPathListeners = function (path) {
@@ -442,6 +539,7 @@
       }
       var onUpdate = function () {
         updateOutlineStats();
+        commitHistorySnapshot(historyState);
         rebuild();
       };
       bezierResizer = new BezierResizeHelper(pb, outline, onUpdate);
@@ -488,11 +586,13 @@
           onVertexInserted: function (_pathIndex, _insertAfterIndex, newPath, _oldPath) {
             removePathListeners(outline);
             setPathInstance(newPath, true);
+            commitHistorySnapshot(serializeOutline(_oldPath));
             rebuild();
           },
           onVerticesDeleted: function (_pathIndex, _deletedVertIndices, newPath, _oldPath) {
             removePathListeners(outline);
             setPathInstance(newPath, true);
+            commitHistorySnapshot(serializeOutline(_oldPath));
             rebuild();
           }
         });
@@ -515,35 +615,118 @@
       width: 0,
       height: 0,
       diameter: 0,
-      area: 0
+      area: 0,
+      volume: 0
     };
-    var uiStats = new UIStats(stats);
-    stats = uiStats.proxy;
-    uiStats.add("mouseX").precision(1);
-    uiStats.add("mouseY").precision(1);
-    uiStats.add("width").precision(1).suffix(" mm");
-    uiStats.add("height").precision(1).suffix(" mm");
-    uiStats.add("diameter").precision(1).suffix(" mm");
-    uiStats.add("area").precision(1).suffix(" mm²");
+    var rawStats = {
+      mouseX: 0,
+      mouseY: 0,
+      widthMm: 0,
+      heightMm: 0,
+      diameterMm: 0,
+      areaMm2: 0,
+      volumeMm3: 0
+    };
+    var uiStats = null;
+    var statsProxy = null;
+
+    var getLinearUnitFactor = function () {
+      return config.measurementUnit === "in" ? 1 / 25.4 : 1;
+    };
+
+    var getMeasurementSuffix = function () {
+      return config.measurementUnit === "in" ? " in" : " mm";
+    };
+
+    var getAreaSuffix = function () {
+      return config.measurementUnit === "in" ? " in²" : " mm²";
+    };
+
+    var getVolumeSuffix = function () {
+      return config.measurementUnit === "in" ? " in³" : " mL";
+    };
+
+    var getDisplayVolume = function () {
+      return config.measurementUnit === "in" ? rawStats.volumeMm3 / Math.pow(25.4, 3) : rawStats.volumeMm3 / 1000.0;
+    };
+
+    var rebuildStatsUI = function () {
+      if (uiStats && uiStats.root && uiStats.root.parentNode) {
+        uiStats.root.parentNode.removeChild(uiStats.root);
+      }
+      uiStats = new UIStats(stats);
+      statsProxy = uiStats.proxy;
+      uiStats.add("mouseX").precision(2).suffix(getMeasurementSuffix());
+      uiStats.add("mouseY").precision(2).suffix(getMeasurementSuffix());
+      uiStats.add("width").precision(2).suffix(getMeasurementSuffix());
+      uiStats.add("height").precision(2).suffix(getMeasurementSuffix());
+      uiStats.add("diameter").precision(2).suffix(getMeasurementSuffix());
+      uiStats.add("area").precision(2).suffix(getAreaSuffix());
+      uiStats.add("volume").precision(2).suffix(getVolumeSuffix());
+    };
+
+    var updateDisplayedStats = function () {
+      if (!statsProxy) {
+        return;
+      }
+      var linearFactor = getLinearUnitFactor();
+      statsProxy.mouseX = rawStats.mouseX * Rulers.mmPerUnit * linearFactor;
+      statsProxy.mouseY = rawStats.mouseY * Rulers.mmPerUnit * linearFactor;
+      statsProxy.width = rawStats.widthMm * linearFactor;
+      statsProxy.height = rawStats.heightMm * linearFactor;
+      statsProxy.diameter = rawStats.diameterMm * linearFactor;
+      statsProxy.area = rawStats.areaMm2 * linearFactor * linearFactor;
+      statsProxy.volume = getDisplayVolume();
+    };
+
+    var estimateOutlineVolume = function () {
+      var sampleCount = Math.max(64, config.outlineSegmentCount * 2);
+      var points = [];
+      var axisX = outline.getBounds().max.x;
+      for (var i = 0; i <= sampleCount; i++) {
+        points.push(outline.getPointAt(i / sampleCount));
+      }
+      points.sort(function (a, b) {
+        return b.y - a.y;
+      });
+      var volume = 0;
+      for (var j = 1; j < points.length; j++) {
+        var upper = points[j - 1];
+        var lower = points[j];
+        var segmentHeight = Math.abs(upper.y - lower.y);
+        if (segmentHeight === 0) {
+          continue;
+        }
+        var radiusA = Math.max(0, axisX - upper.x);
+        var radiusB = Math.max(0, axisX - lower.x);
+        volume += (Math.PI * config.baseShapeExcentricity * segmentHeight * (radiusA * radiusA + radiusA * radiusB + radiusB * radiusB)) / 3.0;
+      }
+      return volume;
+    };
+
+    rebuildStatsUI();
 
     // Add a mouse listener to track the mouse position.-
     new MouseHandler(pb.canvas).move(function (e) {
       var relPos = pb.transformMousePosition(e.params.pos.x, e.params.pos.y);
-      stats.mouseX = relPos.x;
-      stats.mouseY = relPos.y;
+      rawStats.mouseX = relPos.x;
+      rawStats.mouseY = relPos.y;
+      updateDisplayedStats();
     });
 
     var updateOutlineStats = function () {
       var pathBounds = outline.getBounds();
-      stats.width = pathBounds.width * Rulers.mmPerUnit;
-      stats.height = pathBounds.height * Rulers.mmPerUnit;
-      stats.diameter = 2 * pathBounds.width * Rulers.mmPerUnit;
+      rawStats.widthMm = pathBounds.width * Rulers.mmPerUnit;
+      rawStats.heightMm = pathBounds.height * Rulers.mmPerUnit;
+      rawStats.diameterMm = 2 * pathBounds.width * Rulers.mmPerUnit;
       // Compute area from outline
       var vertices = outline.getEvenDistributionVertices(100);
       var bounds = outline.getBounds();
       vertices.push(new Vertex(bounds.max));
       var polygon = new Polygon(vertices, false);
-      stats.area = polygon.area();
+      rawStats.areaMm2 = polygon.area() * Rulers.mmPerUnit * Rulers.mmPerUnit;
+      rawStats.volumeMm3 = estimateOutlineVolume() * Math.pow(Rulers.mmPerUnit, 3);
+      updateDisplayedStats();
     };
 
     // THIS IS JUST EXPERIMENTAL
@@ -577,6 +760,7 @@
       }
       try {
         setPathInstance(BezierPath.fromReducedListRepresentation(GUP.rbdata));
+        resetHistory();
       } catch (e) {
         console.error(e);
         modal.setBody("Your Bézier path data could not be parsed: <pre>" + GUP.rbdata + "</pre>");
@@ -585,6 +769,7 @@
       }
     } else {
       setDefaultPathInstance(false);
+      resetHistory();
     }
 
     // +---------------------------------------------------------------------------------
@@ -595,7 +780,9 @@
     var fileDrop = new FileDrop(pb.eventCatcher);
     fileDrop.onFileJSONDropped(function (jsonObject) {
       try {
+        var previousState = historyState;
         setPathInstance(BezierPath.fromArray(jsonObject));
+        commitHistorySnapshot(previousState);
         rebuild();
       } catch (e) {
         console.error("Failed to retrieve Bézier path from localstorage", jsonObject);
@@ -633,6 +820,8 @@
     // | Initialize dat.gui
     // +-------------------------------
     initGUI(pb, config, GUP, rebuild, updateModifiers);
+    installHistoryShortcuts();
+    Rulers.units = config.measurementUnit;
 
     pb.config.preDraw = preDraw;
     pb.config.postDraw = postDraw;
@@ -647,10 +836,12 @@
     // Add action buttons
     // prettier-ignore
     ActionButtons.addNewButton(function() {
+      var previousState = historyState;
       config.bendAngle = 0.0;
       config.twistAngle = 0.0;
       config.baseShapeExcentricity = 1.0;
       setDefaultPathInstance(true); 
+      commitHistorySnapshot(previousState);
       acquireOptimalPathView(pb,outline ) 
     });
     // prettier-ignore

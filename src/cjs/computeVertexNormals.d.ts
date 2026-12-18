@@ -14,7 +14,6 @@
  * @version  1.0.1
  */
 import * as THREE from "three";
-import { Gmetry } from "three-geometry-hellfix";
 /**
  * Compute the vertex normals of a base geometry and its buffered counterpart (both parts are required here).
  *

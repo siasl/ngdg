@@ -7,7 +7,6 @@
  * @modified 2022-02-22 Replaced THREE.Geometry by ThreeGeometryHellfix.Gmetry.
  * @version  1.0.2
  */
-import { Bounds } from "plotboilerplate";
 import { Gmetry } from "three-geometry-hellfix";
 import { DildoGeometry } from "./DildoGeometry";
 export declare const UVHelpers: {
